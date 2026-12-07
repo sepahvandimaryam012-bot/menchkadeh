@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>منچکده</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1225;color:#fff;font-family:Tahoma,Arial,sans-serif}
+header{text-align:center;padding:18px 10px 8px}h1{font-size:38px;margin:0;color:#ffe08a}header p{color:#b9c5df;font-size:13px}
+main{width:min(720px,96vw);margin:auto;padding:8px 0 24px}.panel{background:#172440;border:1px solid #35496f;border-radius:20px;padding:14px;margin:10px 0;box-shadow:0 12px 30px #0005}
+.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+button{border:0;border-radius:12px;padding:13px 10px;font-weight:bold;font-size:15px;cursor:pointer;background:#293b60;color:white}
+button.active,.primary{background:#f4c653;color:#172039}
+button:disabled{opacity:.45}
+.status{background:#0b1429;border-radius:13px;padding:13px;margin:12px 0;font-weight:bold}
+.dicebox{display:flex;align-items:center;gap:12px}.die{width:62px;height:62px;flex:none;border-radius:15px;background:#fff;color:#15213a;display:grid;place-items:center;font-size:38px}
+#hint{color:#d4def2;line-height:1.9;font-size:13px;min-height:44px;margin-top:10px}
+svg{display:block;width:100%;height:auto;background:#e9edf5;border-radius:16px;touch-action:manipulation}
+.token{cursor:pointer;stroke:white;stroke-width:3;filter:drop-shadow(0 2px 2px #3338)}.token:focus{stroke:#111;stroke-width:5}
+.legend{display:flex;gap:8px;flex-wrap:wrap}.legend span{font-size:12px;background:#0b1429;padding:7px 10px;border-radius:9px}
+small{color:#aab8d5}
+</style></head>
+<body>
+<header><h1>منچکده</h1><p>منچ مدرن · ۲ یا ۴ نفره · روی یک گوشی یا کامپیوتر</p></header>
+<main>
+<section class="panel">
+<div>تعداد بازیکن‌ها</div><div class="row" style="margin-top:9px"><button id="two" class="active">۲ نفره</button><button id="four">۴ نفره</button><button id="restart">شروع دوباره</button></div>
+<div class="status" id="status">نوبت قرمز است</div>
+<div class="dicebox"><div class="die" id="die">⚀</div><button class="primary" id="roll">🎲 انداختن تاس</button></div>
+<div id="hint">برای شروع، تاس را بینداز. برای ورود مهره به مسیر باید ۶ بیاوری.</div>
+<div class="music-panel" style="margin-top:14px;padding:12px;border-radius:14px;background:#0b1429;border:1px solid #35496f">
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <span style="font-size:22px">🎹</span>
+    <div style="flex:1;min-width:130px"><b style="font-size:14px">موسیقی آرامش‌بخش</b><div style="color:#aab8d5;font-size:11px;margin-top:4px">ملودی ملایم و اختصاصی منچکده</div></div>
+    <button id="musicToggle" type="button">▶ پخش موسیقی</button>
+  </div>
+  <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
+    <small>صدا</small><input id="musicVolume" aria-label="بلندی صدای موسیقی" type="range" min="0" max="100" value="28" style="flex:1;accent-color:#f4c653">
+  </div>
+</div>
+<div class="legend" id="legend"></div>
+</section>
+<section class="panel"><svg id="board" viewBox="0 0 600 600" role="img" aria-label="صفحه منچ"></svg></section>
+<p style="text-align:center"><small>راهنما: بعد از انداختن تاس، روی یکی از مهره‌های رنگ بازیکن نوبت‌دار بزن.</small></p>
+</main>
+<script>
+(()=>{
+const svg=document.getElementById('board'),NS='http://www.w3.org/2000/svg';
+const colors=['#e84c62','#398fe5','#35b879','#e9b83e'],names=['قرمز','آبی','سبز','زرد'];
+// مسیر ۵۲ خانه‌ای دور صفحه
+const track=[];
+for(let x=1;x<=13;x++)track.push([x,0]);
+for(let y=1;y<=13;y++)track.push([14,y]);
+for(let x=13;x>=1;x--)track.push([x,14]);
+for(let y=13;y>=1;y--)track.push([0,y]);
+const route=track;
+const starts=[0,13,26,39];
+const safe=[0,8,13,21,26,34,39,47];
+const lanes=[
+ [[7,1],[7,2],[7,3],[7,4],[7,5],[7,6]],
+ [[13,7],[12,7],[11,7],[10,7],[9,7],[8,7]],
+ [[7,13],[7,12],[7,11],[7,10],[7,9],[7,8]],
+ [[1,7],[2,7],[3,7],[4,7],[5,7],[6,7]]
+];
+let count=2,turn=0,dice=null,over=false,pawns=[];
+function el(tag,attrs={},parent=svg){const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.appendChild(n);return n}
+function xy(cell){return [20+cell[0]*40,20+cell[1]*40]}
+function init(){pawns=Array.from({length:count},()=>Array.from({length:4},()=>-1));turn=0;dice=null;over=false;document.getElementById('die').textContent='⚀';document.getElementById('hint').textContent='برای شروع، تاس را بینداز. برای ورود مهره به مسیر باید ۶ بیاوری.';render();update()}
+function render(){
+ svg.innerHTML='';
+ el('rect',{x:0,y:0,width:600,height:600,rx:18,fill:'#f1f4fa'});
+ const home=[{x:20,y:20,p:0},{x:340,y:20,p:1},{x:340,y:340,p:2},{x:20,y:340,p:3}];
+ home.forEach(h=>{
+  el('rect',{x:h.x,y:h.y,width:240,height:240,rx:20,fill:colors[h.p]});
+  el('rect',{x:h.x+35,y:h.y+35,width:170,height:170,rx:15,fill:'#fff'});
+  for(let i=0;i<4;i++){const cx=h.x+85+(i%2)*70,cy=h.y+85+Math.floor(i/2)*70;el('circle',{cx,cy,r:22,fill:colors[h.p],opacity:.28,stroke:colors[h.p],'stroke-width':3})}
+ });
+ route.forEach((cell,i)=>{const [cx,cy]=xy(cell);el('rect',{x:cx-18,y:cy-18,width:36,height:36,rx:5,fill:safe.includes(i)?'#ffe5a0':'#fff',stroke:'#9ba9bd'});if(safe.includes(i))el('text',{x:cx,y:cy+5,'text-anchor':'middle','font-size':14,fill:'#80652a'}).textContent='★'});
+ lanes.forEach((lane,p)=>lane.forEach((cell,j)=>{const [cx,cy]=xy(cell);el('rect',{x:cx-18,y:cy-18,width:36,height:36,rx:5,fill:colors[p],opacity:.75,stroke:'#fff'});}));
+ el('rect',{x:260,y:260,width:80,height:80,rx:10,fill:'#263653'});
+ const tri=[['260,260 340,260 300,300',colors[1]],['340,260 340,340 300,300',colors[2]],['340,340 260,340 300,300',colors[3]],['260,340 260,260 300,300',colors[0]]];
+ tri.forEach(([pts,c])=>el('polygon',{points:pts,fill:c}));
+ pawns.forEach((arr,p)=>arr.forEach((pos,i)=>{
+  let cell;
+  if(pos===-1){const hx=[20,340,340,20][p],hy=[20,20,340,340][p];cell=[(hx+85+(i%2)*70-20)/40,(hy+85+Math.floor(i/2)*70-20)/40]}
+  else if(pos<52)cell=route[(starts[p]+pos)%52];
+  else cell=lanes[p][Math.min(5,pos-52)];
+  const [cx,cy]=xy(cell);
+  const c=el('circle',{cx,cy,r:13,fill:colors[p],class:'token',tabindex:0});
+  el('circle',{cx:cx-4,cy:cy-4,r:4,fill:'#fff',opacity:.8});
+  c.addEventListener('click',()=>move(p,i));c.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();move(p,i)}});
+ }));
+}
+function update(){
+ document.getElementById('status').textContent=over?'بازی تمام شد!':`نوبت ${names[turn]} است`;
+ document.getElementById('status').style.borderRight=`6px solid ${colors[turn]}`;
+ document.getElementById('roll').disabled=dice!==null||over;
+ document.getElementById('legend').innerHTML=Array.from({length:count},(_,p)=>`<span style="border-right:4px solid ${colors[p]}">${names[p]}: ${pawns[p].filter(v=>v===57).length}/4 مهره در خانه</span>`).join('');
+}
+function roll(){
+ if(dice!==null||over)return;
+ dice=1+Math.floor(Math.random()*6);
+ document.getElementById('die').textContent=['','⚀','⚁','⚂','⚃','⚄','⚅'][dice];
+ const can=pawns[turn].some(pos=>(pos===-1&&dice===6)||(pos>=0&&pos<57&&pos+dice<=57));
+ if(!can){document.getElementById('hint').textContent='حرکت مجازی نداری؛ نوبت بعدی می‌شود.';update();setTimeout(next,900)}
+ else{document.getElementById('hint').textContent=`عدد ${dice} آمد؛ روی مهره ${names[turn]} بزن تا حرکت کند.`;update()}
+}
+function move(p,i){
+ if(p!==turn||dice===null||over)return;
+ let pos=pawns[p][i];
+ if(pos===-1){if(dice!==6){document.getElementById('hint').textContent='برای بیرون آوردن این مهره باید ۶ بیاوری.';return}pos=0}
+ else{if(pos+dice>57){document.getElementById('hint').textContent='برای رسیدن به خانه باید عدد دقیق بیاوری.';return}pos+=dice}
+ pawns[p][i]=pos;
+ if(pos<52){const g=(starts[p]+pos)%52;if(!safe.includes(g)){for(let op=0;op<count;op++)if(op!==p)pawns[op]=pawns[op].map(q=>(q>=0&&q<52&&(starts[op]+q)%52===g)?-1:q)}}
+ if(pawns[p].every(v=>v===57)){over=true;dice=null;document.getElementById('hint').textContent=`🏆 بازیکن ${names[p]} برنده شد!`;render();update();return}
+ const extra=dice===6;dice=null;if(!extra)turn=(turn+1)%count;
+ document.getElementById('die').textContent='⚀';document.getElementById('hint').textContent=extra?'۶ آوردی؛ دوباره تاس بینداز!':'مهره حرکت کرد. نوبت بعدی.';
+ render();update();
+}
+function next(){dice=null;turn=(turn+1)%count;document.getElementById('die').textContent='⚀';render();update()}
+document.getElementById('roll').addEventListener('click',roll);
+document.getElementById('two').addEventListener('click',()=>{count=2;document.getElementById('two').classList.add('active');document.getElementById('four').classList.remove('active');init()});
+document.getElementById('four').addEventListener('click',()=>{count=4;document.getElementById('four').classList.add('active');document.getElementById('two').classList.remove('active');init()});
+document.getElementById('restart').addEventListener('click',init);
+
+// موسیقی آرام اختصاصی با صدای نرم و بدون فایل خارجی
+let audioCtx=null, musicTimer=null, musicStep=0, musicOn=false, masterGain=null;
+const melody=[523.25,659.25,783.99,659.25,587.33,698.46,880,698.46,523.25,659.25,783.99,1046.5,880,783.99,659.25,587.33];
+const chords=[[261.63,329.63,392.00],[220,261.63,329.63],[174.61,220,261.63],[196,246.94,293.66]];
+function note(freq,duration,when,volume,type='sine'){
+ const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+ osc.type=type;osc.frequency.setValueAtTime(freq,when);
+ gain.gain.setValueAtTime(0.0001,when);
+ gain.gain.exponentialRampToValueAtTime(Math.max(0.0002,volume),when+0.12);
+ gain.gain.exponentialRampToValueAtTime(0.0001,when+duration);
+ osc.connect(gain);gain.connect(masterGain);
+ osc.start(when);osc.stop(when+duration+0.04);
+}
+function musicTick(){
+ if(!musicOn||!audioCtx)return;
+ const t=audioCtx.currentTime+0.03, i=musicStep%melody.length;
+ note(melody[i],1.7,t,0.12,'sine');
+ if(i%4===0){const chord=chords[Math.floor(musicStep/4)%chords.length];chord.forEach((f,j)=>note(f,3.2,t,0.025,'sine'))}
+ musicStep++;
+}
+async function toggleMusic(){
+ const btn=document.getElementById('musicToggle');
+ if(!musicOn){
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC){btn.textContent='موسیقی پشتیبانی نمی‌شود';return}
+  if(!audioCtx){audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=0.28;masterGain.connect(audioCtx.destination)}
+  await audioCtx.resume();musicOn=true;musicStep=0;musicTick();musicTimer=setInterval(musicTick,650);btn.textContent='⏸ توقف موسیقی';
+ }else{
+  musicOn=false;clearInterval(musicTimer);musicTimer=null;
+  if(audioCtx)await audioCtx.suspend();
+  btn.textContent='▶ پخش موسیقی';
+ }
+}
+document.getElementById('musicToggle').addEventListener('click',toggleMusic);
+document.getElementById('musicVolume').addEventListener('input',e=>{if(masterGain)masterGain.gain.value=Number(e.target.value)/100});
+
+init();
+})();
+</script></body></html>
